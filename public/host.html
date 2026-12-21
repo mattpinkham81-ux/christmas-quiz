@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Christmas Quiz – Host</title>
+<link rel="stylesheet" href="/style.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<style>
+  body{overflow:hidden}
+  .stage{position:relative;z-index:1;height:100vh;display:flex;flex-direction:column;padding:2.5vh 4vw 11vh}
+  .screen{flex:1;display:flex;flex-direction:column;gap:2vh;min-height:0}
+  .center{align-items:center;justify-content:center;text-align:center}
+  h1{font-size:clamp(2.5rem,6vw,6rem)} h2{font-size:clamp(1.5rem,3vw,3rem)}
+  .url{font-size:clamp(1.5rem,3.4vw,3.6rem);font-weight:700;background:rgba(255,255,255,.1);padding:1vh 2vw;border-radius:16px;color:var(--gold)}
+  #qr{background:#fff;padding:14px;border-radius:16px;line-height:0}
+  .lobbyrow{display:flex;gap:4vw;align-items:center;justify-content:center}
+  .names{display:flex;flex-wrap:wrap;gap:1vh 1vw;justify-content:center;max-width:90vw}
+  .chip{background:rgba(255,255,255,.12);padding:.6vh 1.4vw;border-radius:99px;font-size:clamp(1rem,2vw,2rem)}
+  .top{display:flex;justify-content:space-between;align-items:center;font-size:clamp(1rem,2vw,2rem);color:var(--muted)}
+  .qtext{font-size:clamp(1.8rem,4vw,4.2rem);line-height:1.2;font-weight:700;font-family:Georgia,serif;flex:0 0 auto}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:2vh 2vw;flex:1;min-height:0}
+  .tile{border-radius:20px;display:flex;align-items:center;gap:1.5vw;padding:0 2vw;font-size:clamp(1.3rem,3vw,3.2rem);font-weight:700;position:relative;overflow:hidden;transition:opacity .4s}
+  .tile b{font-family:Georgia,serif;font-size:1.3em;opacity:.85}
+  .tile.dim{opacity:.22}
+  .tile.right{outline:8px solid #fff;box-shadow:0 0 50px rgba(255,255,255,.6)}
+  .tile .cnt{margin-left:auto;font-size:.8em;background:rgba(0,0,0,.25);padding:.2em .6em;border-radius:99px}
+  .fact{font-size:clamp(1rem,1.8vw,1.8rem);color:var(--muted);text-align:center}
+  .podium{display:flex;gap:2vw;align-items:flex-end;justify-content:center;height:34vh}
+  .pod{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;width:18vw;border-radius:14px 14px 0 0;padding:1vh;font-size:clamp(1rem,2.2vw,2.2rem);text-align:center;font-weight:700}
+  .pod small{font-weight:400;font-size:.8em;opacity:.85}
+  .p1{background:var(--gold);color:#2a2000;height:100%} .p2{background:#c9d1d3;color:#222;height:75%} .p3{background:#cd8b4f;color:#2a1500;height:55%}
+  .lb{display:grid;grid-template-columns:repeat(2,1fr);gap:.8vh 3vw;font-size:clamp(1rem,2vw,2rem);width:100%;max-width:1200px;margin:0 auto}
+  .lb div{display:flex;justify-content:space-between;background:rgba(255,255,255,.08);padding:.6vh 1.2vw;border-radius:12px}
+  .lb em{font-style:normal;color:var(--gold);font-weight:700}
+  .lb small{color:#7dffb0;margin-left:.6em}
+  .ctrl{position:fixed;left:0;right:0;bottom:0;z-index:5;display:flex;gap:12px;align-items:center;justify-content:center;padding:14px;background:rgba(0,0,0,.45)}
+  .ctrl button{background:var(--gold);color:#2a2000;font-weight:700;padding:12px 26px;border-radius:12px;font-size:1.1rem}
+  .ctrl button.sec{background:rgba(255,255,255,.18);color:#fff}
+  .ctrl button.tiny{background:none;color:var(--muted);font-weight:400;font-size:.85rem;padding:6px}
+  .ctrl span{color:var(--muted);font-size:.9rem}
+</style>
+</head>
+<body>
+<div class="snow" id="snow"></div>
+<div class="stage">
+
+  <section id="lobby" class="screen center hidden">
+    <h1>🎄 Christmas Quiz 🎄</h1>
+    <div class="lobbyrow">
+      <div id="qr"></div>
+      <div>
+        <h2>Scan or visit</h2>
+        <div class="url" id="joinUrl"></div>
+      </div>
+    </div>
+    <h2><span id="count">0</span> joined</h2>
+    <div class="names" id="names"></div>
+  </section>
+
+  <section id="question" class="screen hidden">
+    <div class="top"><span id="qnum"></span><span id="answered"></span><span id="timer"></span></div>
+    <div class="bar" id="bar"><div></div></div>
+    <div class="qtext" id="qtext"></div>
+    <div class="grid" id="grid"></div>
+    <div class="fact" id="fact"></div>
+    <div class="lb hidden" id="miniLb"></div>
+  </section>
+
+  <section id="final" class="screen center hidden">
+    <h1>🏆 Final results 🏆</h1>
+    <div class="podium" id="podium"></div>
+    <div class="lb" id="finalLb"></div>
+  </section>
+</div>
+
+<div class="ctrl">
+  <span id="status"></span>
+  <button id="revealBtn" class="sec hidden">Reveal now</button>
+  <button id="mainBtn">Start quiz</button>
+  <button id="resetBtn" class="tiny">Reset game</button>
+</div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const ordinal = (n) => n + (["th","st","nd","rd"][(n % 100 > 10 && n % 100 < 14) ? 0 : Math.min(n % 10, 4) % 4] || "th");
+let key = sessionStorage.getItem("xq_host") || "";
+let S = null, B = null, offset = 0, gridKey = "", autoRevealed = "";
+
+const snow = $("#snow");
+for (let i = 0; i < 35; i++) { const d = document.createElement("i"); d.style.left = Math.random()*100+"%"; d.style.animationDuration = 8+Math.random()*10+"s"; d.style.animationDelay = -Math.random()*10+"s"; d.style.width = d.style.height = 4+Math.random()*8+"px"; snow.appendChild(d); }
+
+const joinLink = location.origin + "/";
+$("#joinUrl").textContent = location.host + "/";
+new QRCode($("#qr"), { text: joinLink, width: 240, height: 240, correctLevel: QRCode.CorrectLevel.M });
+
+async function get(p) { const r = await fetch("/api/" + p); return r.json(); }
+async function host(action) {
+  for (;;) {
+    if (!key) { key = prompt("Host passcode:") || ""; if (!key) return; }
+    const r = await fetch("/api/host", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key, action }) });
+    if (r.status === 401) { alert("Wrong passcode"); key = ""; sessionStorage.removeItem("xq_host"); continue; }
+    sessionStorage.setItem("xq_host", key);
+    poll(); return;
+  }
+}
+
+function show(id) { for (const el of document.querySelectorAll(".screen")) el.classList.toggle("hidden", el.id !== id); }
+
+function lbHTML(rows, n) {
+  return rows.slice(0, n).map((p) => `<div><span>${ordinal(p.rank)} &nbsp;${esc(p.name)}</span><span><em>${p.score}</em>${p.gain ? `<small>+${p.gain}</small>` : ""}</span></div>`).join("");
+}
+
+function render() {
+  if (!S) return;
+  const players = B?.players || [];
+  const mainBtn = $("#mainBtn"), revealBtn = $("#revealBtn");
+  revealBtn.classList.add("hidden");
+
+  if (S.phase === "lobby") {
+    show("lobby");
+    $("#count").textContent = players.length;
+    $("#names").innerHTML = players.map((p) => `<span class="chip">${esc(p.name)}</span>`).join("");
+    mainBtn.textContent = "Start quiz ▶";
+    $("#status").textContent = "Press Space to start";
+    return;
+  }
+
+  if (S.phase === "question" || S.phase === "reveal") {
+    show("question");
+    const key2 = S.gameId + ":" + S.q;
+    if (key2 !== gridKey) {
+      gridKey = key2;
+      $("#qnum").textContent = `Question ${S.q + 1} of ${S.total}` + (S.question.double ? "  ·  DOUBLE POINTS" : "");
+      $("#qtext").textContent = S.question.text;
+      $("#grid").innerHTML = S.question.options.map((t, i) => `<div class="tile o${i}" id="t${i}"><b>${"ABCD"[i]}</b><span>${esc(t)}</span><span class="cnt hidden"></span></div>`).join("");
+    }
+    const reveal = S.phase === "reveal";
+    const answered = players.filter((p) => p.answered).length;
+    $("#answered").textContent = `${answered} / ${players.length} answered`;
+    $("#bar").classList.toggle("hidden", reveal);
+    $("#timer").textContent = reveal ? "" : Math.ceil(Math.max(0, S.endsAt - (Date.now() + offset)) / 1000) + "s";
+    $("#fact").textContent = reveal ? S.fact : "";
+    $("#miniLb").classList.toggle("hidden", !reveal);
+    if (reveal) {
+      for (let i = 0; i < 4; i++) {
+        const t = $("#t" + i); if (!t) continue;
+        t.classList.toggle("right", i === S.correct);
+        t.classList.toggle("dim", i !== S.correct);
+        const c = t.querySelector(".cnt");
+        if (B?.dist) { c.textContent = B.dist[i]; c.classList.remove("hidden"); }
+      }
+      $("#miniLb").innerHTML = lbHTML(players, 6);
+      mainBtn.textContent = S.q + 1 >= S.total ? "Final results ▶" : "Next question ▶";
+      $("#status").textContent = "Space = next";
+    } else {
+      revealBtn.classList.remove("hidden");
+      mainBtn.textContent = "Reveal now";
+      $("#status").textContent = "Auto-reveals when everyone has answered or time is up";
+      // auto reveal once all answered
+      const k = S.gameId + ":" + S.q;
+      if (players.length && answered === players.length && autoRevealed !== k) { autoRevealed = k; host("reveal"); }
+    }
+    tickBar();
+    return;
+  }
+
+  if (S.phase === "final") {
+    show("final");
+    const top = players.slice(0, 3);
+    const order = [top[1], top[0], top[2]].filter(Boolean);
+    $("#podium").innerHTML = order.map((p) => `<div class="pod p${p.rank > 3 ? 3 : p.rank}">${p.rank === 1 ? "👑" : ""}${esc(p.name)}<small>${p.score} pts</small><div style="font-size:2em">${p.rank}</div></div>`).join("");
+    $("#finalLb").innerHTML = lbHTML(players, 20);
+    mainBtn.textContent = "Play again (reset)";
+    $("#status").textContent = "";
+  }
+}
+
+function tickBar() {
+  if (!S || S.phase !== "question") return;
+  const left = Math.max(0, S.endsAt - (Date.now() + offset));
+  $("#bar > div").style.width = (left / (S.limit * 1000) * 100) + "%";
+  $("#bar").classList.toggle("low", left < 5000);
+  $("#timer").textContent = Math.ceil(left / 1000) + "s";
+}
+setInterval(tickBar, 200);
+
+$("#mainBtn").onclick = () => {
+  if (!S) return;
+  if (S.phase === "question") return host("reveal");
+  if (S.phase === "final") { if (confirm("Reset the game and remove all players?")) host("reset"); return; }
+  host("next");
+};
+$("#revealBtn").onclick = () => host("reveal");
+$("#resetBtn").onclick = () => { if (confirm("Reset the game and remove all players?")) host("reset"); };
+addEventListener("keydown", (e) => { if (e.code === "Space" || e.key === "Enter") { e.preventDefault(); $("#mainBtn").click(); } });
+
+let busy = false;
+async function poll() {
+  if (busy) return; busy = true;
+  try {
+    [S, B] = await Promise.all([get("state"), get("board")]);
+    offset = S.now - Date.now();
+    render();
+  } catch (e) {}
+  busy = false;
+}
+poll();
+setInterval(poll, 1200);
+</script>
+</body>
+</html>

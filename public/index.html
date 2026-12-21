@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Christmas Quiz</title>
+<link rel="stylesheet" href="/style.css">
+<style>
+  .wrap{max-width:520px;margin:0 auto;padding:20px 16px 32px;min-height:100%;display:flex;flex-direction:column;gap:16px}
+  .screen{display:flex;flex-direction:column;gap:16px;flex:1}
+  .center{justify-content:center;text-align:center;align-items:center}
+  h1{font-size:2.2rem} h2{font-size:1.5rem}
+  .big{font-size:4rem}
+  input{width:100%;padding:16px;border-radius:14px;border:2px solid var(--gold);background:rgba(255,255,255,.95);font-size:1.2rem;color:#222;text-align:center}
+  .btn{background:var(--gold);color:#2a2000;font-weight:700;padding:16px 28px;border-radius:14px;font-size:1.2rem;width:100%}
+  .muted{color:var(--muted)}
+  .meta{display:flex;justify-content:space-between;font-size:.95rem;color:var(--muted)}
+  .qtext{font-size:1.25rem;line-height:1.35;font-weight:600}
+  .opts{display:grid;grid-template-columns:1fr 1fr;gap:12px;flex:1;min-height:280px}
+  .opt{border-radius:18px;font-size:1.05rem;font-weight:700;padding:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;box-shadow:0 4px 0 rgba(0,0,0,.3);transition:transform .1s,opacity .2s}
+  .opt b{font-size:2.2rem;font-family:Georgia,serif;line-height:1}
+  .opt:active{transform:translateY(3px)}
+  .opt.dim{opacity:.3}
+  .opt.sel{outline:5px solid #fff}
+  .opt.right{outline:5px solid #fff;box-shadow:0 0 24px #fff}
+  .card{background:rgba(255,255,255,.08);border-radius:18px;padding:20px}
+  .score{font-size:3rem;color:var(--gold);font-family:Georgia,serif}
+  .good{color:#7dffb0} .bad{color:#ff8f86}
+  .name{color:var(--gold)}
+</style>
+</head>
+<body>
+<div class="snow" id="snow"></div>
+<div class="wrap">
+
+  <section id="join" class="screen center hidden">
+    <div class="big">🎄</div>
+    <h1>Christmas Quiz</h1>
+    <p class="muted">Enter your name to join</p>
+    <input id="nameIn" maxlength="20" placeholder="Your name" autocomplete="off">
+    <button class="btn" id="joinBtn">Join</button>
+    <p class="bad" id="joinErr"></p>
+  </section>
+
+  <section id="lobby" class="screen center hidden">
+    <div class="big">🎅</div>
+    <h2>You're in, <span class="name" id="lobbyName"></span>!</h2>
+    <p class="muted">Waiting for the host to start...</p>
+    <div class="card"><b id="lobbyCount">1</b> player(s) joined</div>
+  </section>
+
+  <section id="question" class="screen hidden">
+    <div class="meta"><span id="qnum"></span><span id="qtimer"></span></div>
+    <div class="bar" id="qbar"><div></div></div>
+    <div class="qtext" id="qtext"></div>
+    <div class="opts" id="opts"></div>
+    <p class="center muted" id="locked" style="text-align:center"></p>
+  </section>
+
+  <section id="reveal" class="screen center hidden">
+    <div class="big" id="rIcon"></div>
+    <h1 id="rHead"></h1>
+    <p id="rGain" class="score"></p>
+    <div class="card" style="width:100%">
+      <div class="muted">Your score</div>
+      <div class="score" id="rScore"></div>
+      <div id="rRank" class="muted"></div>
+    </div>
+    <p class="muted" id="rFact"></p>
+    <p class="muted">Eyes on the big screen for the next question...</p>
+  </section>
+
+  <section id="final" class="screen center hidden">
+    <div class="big" id="fIcon">🏆</div>
+    <h1 id="fHead">That's a wrap!</h1>
+    <div class="card" style="width:100%">
+      <div class="muted">Final score</div>
+      <div class="score" id="fScore"></div>
+      <h2 id="fRank"></h2>
+    </div>
+    <p class="muted">Merry Christmas! 🎁</p>
+  </section>
+
+</div>
+<script>
+const $ = (s) => document.querySelector(s);
+const ordinal = (n) => n + (["th","st","nd","rd"][(n % 100 > 10 && n % 100 < 14) ? 0 : Math.min(n % 10, 4) % 4] || "th");
+let pid = localStorage.getItem("xq_pid"), name = localStorage.getItem("xq_name") || "";
+let offset = 0, S = null, board = null, boardKey = "", lastBoardAt = 0, myChoice = null, qKey = "";
+
+// snow
+const snow = $("#snow");
+for (let i = 0; i < 25; i++) { const d = document.createElement("i"); d.style.left = Math.random()*100+"%"; d.style.animationDuration = 6+Math.random()*8+"s"; d.style.animationDelay = -Math.random()*10+"s"; d.style.width = d.style.height = 3+Math.random()*6+"px"; snow.appendChild(d); }
+
+function show(id) {
+  for (const el of document.querySelectorAll(".screen")) el.classList.toggle("hidden", el.id !== id);
+}
+
+async function api(path, body) {
+  const r = await fetch("/api/" + path, body ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : undefined);
+  const data = await r.json().catch(() => ({}));
+  return { ok: r.ok, status: r.status, data };
+}
+
+$("#nameIn").value = name;
+$("#joinBtn").onclick = async () => {
+  const n = $("#nameIn").value.trim();
+  if (!n) return;
+  $("#joinBtn").disabled = true;
+  const r = await api("join", { name: n, pid });
+  $("#joinBtn").disabled = false;
+  if (!r.ok) { $("#joinErr").textContent = r.data.error || "Could not join"; return; }
+  pid = r.data.pid; name = n;
+  localStorage.setItem("xq_pid", pid); localStorage.setItem("xq_name", n);
+  poll();
+};
+$("#nameIn").addEventListener("keydown", (e) => { if (e.key === "Enter") $("#joinBtn").click(); });
+
+async function refreshBoard() {
+  const r = await api("board");
+  if (r.ok) { board = r.data; lastBoardAt = Date.now(); }
+}
+
+function renderOptions(s) {
+  const wrap = $("#opts");
+  wrap.innerHTML = "";
+  s.question.options.forEach((t, i) => {
+    const b = document.createElement("button");
+    b.className = "opt o" + i;
+    b.innerHTML = `<b>${"ABCD"[i]}</b><span>${t}</span>`;
+    b.onclick = () => choose(i);
+    wrap.appendChild(b);
+  });
+}
+
+async function choose(i) {
+  if (myChoice !== null) return;
+  myChoice = i;
+  markChoice();
+  const r = await api("answer", { pid, choice: i });
+  if (!r.ok) { $("#locked").textContent = "Too late! Time was up."; }
+}
+
+function markChoice() {
+  [...$("#opts").children].forEach((b, i) => {
+    b.disabled = myChoice !== null;
+    b.classList.toggle("sel", myChoice === i);
+    b.classList.toggle("dim", myChoice !== null && myChoice !== i);
+  });
+  if (myChoice !== null) $("#locked").textContent = "Locked in! Waiting for the others...";
+}
+
+function tick() {
+  if (!S || S.phase !== "question") return;
+  const left = Math.max(0, S.endsAt - (Date.now() + offset));
+  $("#qtimer").textContent = Math.ceil(left / 1000) + "s";
+  $("#qbar > div").style.width = (left / (S.limit * 1000) * 100) + "%";
+  $("#qbar").classList.toggle("low", left < 5000);
+}
+setInterval(tick, 200);
+
+async function render(s) {
+  // not joined / got reset
+  if (!pid || s.me === null) {
+    if (pid && s.me === null) { pid = null; localStorage.removeItem("xq_pid"); }
+    show("join"); return;
+  }
+  const meName = s.me.name;
+
+  if (s.phase === "lobby") {
+    show("lobby"); $("#lobbyName").textContent = meName;
+    if (Date.now() - lastBoardAt > 4000) { await refreshBoard(); }
+    if (board) $("#lobbyCount").textContent = board.players.length;
+    return;
+  }
+
+  if (s.phase === "question") {
+    const key = s.gameId + ":" + s.q;
+    if (key !== qKey) {
+      qKey = key; myChoice = null;
+      $("#locked").textContent = "";
+      $("#qnum").textContent = `Question ${s.q + 1} of ${s.total}` + (s.question.double ? " · DOUBLE POINTS" : "");
+      $("#qtext").textContent = s.question.text;
+      renderOptions(s);
+    }
+    if (s.me.answer !== null && myChoice === null) myChoice = s.me.answer;
+    markChoice();
+    show("question"); tick();
+    return;
+  }
+
+  if (s.phase === "reveal") {
+    const key = "r" + s.gameId + ":" + s.q;
+    if (key !== boardKey) { boardKey = key; await refreshBoard(); }
+    const a = s.me.answer;
+    const right = a === s.correct;
+    $("#rIcon").textContent = a === null ? "⏰" : right ? "🎉" : "😬";
+    $("#rHead").textContent = a === null ? "Too slow!" : right ? "Correct!" : "Not this time";
+    $("#rHead").className = a === null ? "muted" : right ? "good" : "bad";
+    $("#rGain").textContent = right ? "+" + s.me.gain : "+0";
+    $("#rScore").textContent = s.me.score;
+    const me = board?.players.find((p) => p.id === pid);
+    $("#rRank").textContent = me ? `${ordinal(me.rank)} of ${board.players.length}` : "";
+    $("#rFact").textContent = `Answer: ${"ABCD"[s.correct]}. ${s.question.options[s.correct]}. ${s.fact}`;
+    show("reveal");
+    return;
+  }
+
+  if (s.phase === "final") {
+    if (boardKey !== "final" + s.gameId) { boardKey = "final" + s.gameId; await refreshBoard(); }
+    const me = board?.players.find((p) => p.id === pid);
+    $("#fScore").textContent = s.me.score;
+    $("#fRank").textContent = me ? `${ordinal(me.rank)} of ${board.players.length}` : "";
+    $("#fIcon").textContent = me && me.rank === 1 ? "🏆" : me && me.rank <= 3 ? "🥳" : "🎁";
+    $("#fHead").textContent = me && me.rank === 1 ? "You won!" : "That's a wrap!";
+    show("final");
+  }
+}
+
+let busy = false;
+async function poll() {
+  if (busy) return; busy = true;
+  try {
+    const r = await api("state?pid=" + encodeURIComponent(pid || ""));
+    if (r.ok) {
+      S = r.data;
+      offset = S.now - Date.now();
+      await render(S);
+    }
+  } catch (e) { /* offline blip, retry */ }
+  busy = false;
+}
+show("join");
+poll();
+setInterval(poll, 1200);
+</script>
+</body>
+</html>
