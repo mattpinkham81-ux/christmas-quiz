@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Pinkham Christmas Quiz</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&family=Lobster&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css">
+<style>
+  .page{position:relative;z-index:2;max-width:520px;margin:0 auto;padding:36px 14px 90px;min-height:100%;display:flex;flex-direction:column;gap:18px}
+  header{display:flex;flex-direction:column;align-items:center;gap:2px;text-align:center}
+  header .plank{font-size:1.05rem}
+  header .ribbon{font-size:2.1rem}
+  .screen{display:flex;flex-direction:column;gap:18px;flex:1}
+  .center{text-align:center;align-items:stretch;justify-content:center}
+  .sign{padding:1.6em 1.2em 1.2em;text-align:center}
+  .sign .ribbon{font-size:1.4rem;margin-top:-2.4rem}
+  .sign p{margin:.6em 0}
+  .emoji{font-size:3.4rem;line-height:1}
+  .muted{opacity:.75}
+  .meta{display:flex;justify-content:space-between;align-items:center;font-weight:700}
+  .pill{background:linear-gradient(#2fa66a,#155a37);color:#fff;padding:.1em .9em;border-radius:99px;font-size:.95rem}
+  #qtimer{font-size:1.6rem;color:#fff}
+  .qsign{padding:1.1em 1em;text-align:left;font-size:1.25rem;font-weight:600;line-height:1.3}
+  .opts{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .opts .opt{flex-direction:column;justify-content:center;text-align:center;min-height:128px;padding:10px;font-size:1.05rem;font-family:inherit;cursor:pointer}
+  .opts .opt:active{transform:translateY(3px)}
+  .opts .opt .badge{font-size:1.7em}
+  .locked{text-align:center;min-height:1.5em;font-weight:600}
+  .score{font-family:"Lobster",cursive;font-size:3.4rem;color:var(--red2);line-height:1.1}
+  .good{color:#1f7a4d}.bad{color:var(--red2)}
+  .big{font-family:"Lobster",cursive;font-size:2.4rem;line-height:1.1}
+  .mute{position:fixed;top:34px;right:10px;z-index:9;width:40px;height:40px;border-radius:50%;border:0;font-size:1.2rem;background:rgba(255,255,255,.18);color:#fff}
+  .err{color:#ffb3b3;min-height:1.2em}
+</style>
+</head>
+<body>
+<div class="bg"></div><div class="stars"></div><div class="moon"></div><div class="drift"></div><div class="lights"></div><div class="snow" id="snow"></div>
+<button class="mute" id="muteBtn" aria-label="Sound on/off">🔊</button>
+
+<div class="page">
+  <header>
+    <div class="plank">The Pinkham Family</div>
+    <div class="ribbon">Christmas 2026</div>
+  </header>
+
+  <section id="join" class="screen center hidden">
+    <div class="sign">
+      <div class="emoji">🎄</div>
+      <p><b>Join the Big Christmas Quiz</b></p>
+      <input class="field" id="nameIn" maxlength="20" placeholder="Your name" autocomplete="off">
+      <p class="err" id="joinErr"></p>
+      <button class="btn green" id="joinBtn" style="width:100%">Join in!</button>
+    </div>
+  </section>
+
+  <section id="lobby" class="screen center hidden">
+    <div class="sign">
+      <div class="emoji">🎅</div>
+      <div class="big">You're in, <span id="lobbyName"></span>!</div>
+      <p>Waiting for the host to start...</p>
+      <p class="muted"><b id="lobbyCount">1</b> player(s) joined</p>
+    </div>
+  </section>
+
+  <section id="question" class="screen hidden">
+    <div class="meta"><span class="pill" id="qnum"></span><span id="qtimer"></span></div>
+    <div class="candy" id="qbar"><div></div></div>
+    <div class="sign qsign" id="qtext"></div>
+    <div class="opts" id="opts"></div>
+    <div class="locked" id="locked"></div>
+  </section>
+
+  <section id="reveal" class="screen center hidden">
+    <div class="sign">
+      <div class="emoji" id="rIcon"></div>
+      <div class="big" id="rHead"></div>
+      <div class="score" id="rGain"></div>
+    </div>
+    <div class="sign">
+      <div class="muted">Your score</div>
+      <div class="score" id="rScore"></div>
+      <div id="rRank"><b></b></div>
+    </div>
+    <div class="sign" style="font-size:1rem" id="rFact"></div>
+    <p class="muted" style="text-align:center">Eyes on the big screen for the next question...</p>
+  </section>
+
+  <section id="final" class="screen center hidden">
+    <div class="sign">
+      <div class="emoji" id="fIcon">🏆</div>
+      <div class="big" id="fHead">That's a wrap!</div>
+      <div class="muted">Final score</div>
+      <div class="score" id="fScore"></div>
+      <div class="big" id="fRank"></div>
+    </div>
+    <p style="text-align:center">Merry Christmas from the Pinkhams! 🎁</p>
+  </section>
+</div>
+
+<script src="/audio.js"></script>
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const ordinal = (n) => n + (["th","st","nd","rd"][(n % 100 > 10 && n % 100 < 14) ? 0 : Math.min(n % 10, 4) % 4] || "th");
+const A = window.XQAudio;
+let pid = null, name = "";
+try { pid = localStorage.getItem("xq_pid"); name = localStorage.getItem("xq_name") || ""; } catch (e) {}
+let offset = 0, S = null, board = null, boardKey = "", lastBoardAt = 0, myChoice = null, qKey = "", fxKey = "";
+
+// sound: unlock on first touch, mute toggle
+const syncMute = () => { $("#muteBtn").textContent = A.isMuted() ? "🔇" : "🔊"; };
+addEventListener("pointerdown", () => A.unlock(), { once: true });
+$("#muteBtn").onclick = () => { A.unlock(); A.setMuted(!A.isMuted()); syncMute(); };
+syncMute();
+
+const snow = $("#snow");
+for (let i = 0; i < 25; i++) { const d = document.createElement("i"); d.style.left = Math.random()*100+"%"; d.style.animationDuration = 7+Math.random()*9+"s"; d.style.animationDelay = -Math.random()*10+"s"; d.style.width = d.style.height = 3+Math.random()*6+"px"; snow.appendChild(d); }
+
+function show(id) { for (const el of document.querySelectorAll(".screen")) el.classList.toggle("hidden", el.id !== id); }
+
+async function api(path, body) {
+  const r = await fetch("/api/" + path, body ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : undefined);
+  const data = await r.json().catch(() => ({}));
+  return { ok: r.ok, status: r.status, data };
+}
+
+$("#nameIn").value = name;
+$("#joinBtn").onclick = async () => {
+  A.unlock();
+  const n = $("#nameIn").value.trim();
+  if (!n) return;
+  $("#joinBtn").disabled = true;
+  const r = await api("join", { name: n, pid });
+  $("#joinBtn").disabled = false;
+  if (!r.ok) { $("#joinErr").textContent = r.data.error || "Could not join"; return; }
+  pid = r.data.pid; name = n;
+  try { localStorage.setItem("xq_pid", pid); localStorage.setItem("xq_name", n); } catch (e) {}
+  A.sfx.join();
+  poll();
+};
+$("#nameIn").addEventListener("keydown", (e) => { if (e.key === "Enter") $("#joinBtn").click(); });
+
+async function refreshBoard() {
+  const r = await api("board");
+  if (r.ok) { board = r.data; lastBoardAt = Date.now(); }
+}
+
+function renderOptions(s) {
+  const wrap = $("#opts");
+  wrap.innerHTML = "";
+  s.question.options.forEach((t, i) => {
+    const b = document.createElement("button");
+    b.className = "opt o" + i;
+    b.innerHTML = `<span class="badge">${"ABCD"[i]}</span><span>${esc(t)}</span>`;
+    b.onclick = () => choose(i);
+    wrap.appendChild(b);
+  });
+}
+
+async function choose(i) {
+  if (myChoice !== null) return;
+  myChoice = i;
+  A.sfx.tap();
+  markChoice();
+  const r = await api("answer", { pid, choice: i });
+  if (!r.ok) { $("#locked").textContent = "Too late! Time was up."; }
+}
+
+function markChoice() {
+  [...$("#opts").children].forEach((b, i) => {
+    b.disabled = myChoice !== null;
+    b.classList.toggle("sel", myChoice === i);
+    b.classList.toggle("dim", myChoice !== null && myChoice !== i);
+  });
+  if (myChoice !== null && !$("#locked").textContent) $("#locked").textContent = "Locked in! Waiting for the others...";
+}
+
+function tick() {
+  if (!S || S.phase !== "question") return;
+  const left = Math.max(0, S.endsAt - (Date.now() + offset));
+  $("#qtimer").textContent = Math.ceil(left / 1000) + "s";
+  $("#qbar > div").style.width = (left / (S.limit * 1000) * 100) + "%";
+  $("#qbar").classList.toggle("low", left < 5000);
+}
+setInterval(tick, 200);
+
+async function render(s) {
+  if (!pid || s.me === null) {
+    if (pid && s.me === null) { pid = null; try { localStorage.removeItem("xq_pid"); } catch (e) {} }
+    show("join"); return;
+  }
+
+  if (s.phase === "lobby") {
+    show("lobby"); $("#lobbyName").textContent = s.me.name;
+    if (Date.now() - lastBoardAt > 4000) await refreshBoard();
+    if (board) $("#lobbyCount").textContent = board.players.length;
+    return;
+  }
+
+  if (s.phase === "question") {
+    const key = s.gameId + ":" + s.q;
+    if (key !== qKey) {
+      qKey = key; myChoice = null;
+      $("#locked").textContent = "";
+      $("#qnum").textContent = `Question ${s.q + 1} of ${s.total}` + (s.question.double ? " ⭐ x2" : "");
+      $("#qtext").textContent = s.question.text;
+      renderOptions(s);
+      A.sfx.ping();
+    }
+    if (s.me.answer !== null && myChoice === null) myChoice = s.me.answer;
+    markChoice();
+    show("question"); tick();
+    return;
+  }
+
+  if (s.phase === "reveal") {
+    const key = "r" + s.gameId + ":" + s.q;
+    const a = s.me.answer, right = a === s.correct;
+    if (key !== boardKey) {
+      boardKey = key; await refreshBoard();
+      if (a === null) A.sfx.timeup(); else if (right) A.sfx.correct(); else A.sfx.wrong();
+    }
+    $("#rIcon").textContent = a === null ? "⏰" : right ? "🎉" : "😬";
+    $("#rHead").textContent = a === null ? "Too slow!" : right ? "Correct!" : "Not this time";
+    $("#rHead").className = "big " + (a === null ? "" : right ? "good" : "bad");
+    $("#rGain").textContent = right ? "+" + s.me.gain : "+0";
+    $("#rScore").textContent = s.me.score;
+    const me = board?.players.find((p) => p.id === pid);
+    $("#rRank").textContent = me ? `${ordinal(me.rank)} of ${board.players.length}` : "";
+    $("#rFact").innerHTML = `<b>${"ABCD"[s.correct]}. ${esc(s.question.options[s.correct])}</b><br>${esc(s.fact)}`;
+    show("reveal");
+    return;
+  }
+
+  if (s.phase === "final") {
+    if (boardKey !== "final" + s.gameId) {
+      boardKey = "final" + s.gameId; await refreshBoard();
+      const m = board?.players.find((p) => p.id === pid);
+      if (m && m.rank === 1) A.sfx.fanfare(); else A.sfx.bells();
+    }
+    const me = board?.players.find((p) => p.id === pid);
+    $("#fScore").textContent = s.me.score;
+    $("#fRank").textContent = me ? `${ordinal(me.rank)} of ${board.players.length}` : "";
+    $("#fIcon").textContent = me && me.rank === 1 ? "🏆" : me && me.rank <= 3 ? "🥳" : "🎁";
+    $("#fHead").textContent = me && me.rank === 1 ? "You won!" : "That's a wrap!";
+    show("final");
+  }
+}
+
+let busy = false;
+async function poll() {
+  if (busy) return; busy = true;
+  try {
+    const r = await api("state?pid=" + encodeURIComponent(pid || ""));
+    if (r.ok) { S = r.data; offset = S.now - Date.now(); await render(S); }
+  } catch (e) { /* offline blip, retry */ }
+  busy = false;
+}
+show("join");
+poll();
+setInterval(poll, 1200);
+</script>
+</body>
+</html>
